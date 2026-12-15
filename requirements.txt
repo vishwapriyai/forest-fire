@@ -5,8 +5,3 @@ numpy
 scikit-learn
 joblib
 requests
-geopandas
-shapely
-ultralytics
-opencv-python
-
