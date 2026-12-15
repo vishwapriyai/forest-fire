@@ -31,7 +31,7 @@ def risk_band(value):
 def run(days=5, step=0.25):
     raw = load_fire_raw()
     recent, summary = build_recent_fire_outputs(days=5)
-    latest_date = raw["acq_date"].max()
+    latest_date = pd.Timestamp.today().normalize()
 
     grid = pd.DataFrame(
         create_grid(

@@ -248,10 +248,8 @@ def build_historical_dataset(years=10, repeats_per_year=2, negative_ratio=1.25, 
 def build_recent_fire_outputs(days=5):
     ensure_output_dirs()
     raw = load_fire_raw()
-    latest_date = raw["acq_date"].max()
-    if pd.isna(latest_date):
-        latest_date = pd.Timestamp.today().normalize()
-    cutoff = latest_date - pd.Timedelta(days=days - 1)
+    today = pd.Timestamp.today().normalize()
+    cutoff = today - pd.Timedelta(days=days - 1)
     recent = raw.loc[raw["acq_date"] >= cutoff].copy()
     recent["risk"] = np.clip(
         recent["frp"] * 0.018 + recent["confidence_score"] * 0.42,
@@ -288,7 +286,7 @@ def build_recent_fire_outputs(days=5):
         json.dump(geojson, f)
 
     summary = {
-        "latest_date": latest_date.strftime("%Y-%m-%d"),
+        "latest_date": recent["acq_date"].max().strftime("%Y-%m-%d") if len(recent) else None,
         "cutoff_date": cutoff.strftime("%Y-%m-%d"),
         "fire_count": int(len(recent)),
         "avg_frp": float(recent["frp"].mean()) if len(recent) else 0.0,
