@@ -249,6 +249,8 @@ def build_recent_fire_outputs(days=5):
     ensure_output_dirs()
     raw = load_fire_raw()
     latest_date = raw["acq_date"].max()
+    if pd.isna(latest_date):
+        latest_date = pd.Timestamp.today().normalize()
     cutoff = latest_date - pd.Timedelta(days=days - 1)
     recent = raw.loc[raw["acq_date"] >= cutoff].copy()
     recent["risk"] = np.clip(

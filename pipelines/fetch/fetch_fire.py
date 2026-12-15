@@ -31,8 +31,11 @@ API_KEY = "20ed243fa09bc3ea0c800333c079ab75"
 
 def fetch_fire():
     url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{API_KEY}/VIIRS_SNPP_NRT/76,8,80,13/5"
-    
+
     df = pd.read_csv(url)
+
+    if df.empty:
+        raise ValueError("NASA FIRMS returned no fire detections; keeping cached fire_raw.csv")
 
     os.makedirs("data/raw/fire", exist_ok=True)
     df.to_csv("data/raw/fire/fire_raw.csv", index=False)

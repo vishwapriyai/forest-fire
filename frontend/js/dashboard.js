@@ -1,10 +1,8 @@
 
-const API_BASE = window.FOREST_API_BASE || "http://127.0.0.1:8000";
-
-// const API_BASE = window.FOREST_API_BASE ||
-//     (window.location.protocol === "http:" || window.location.protocol === "https:"
-//         ? window.location.origin
-//         : "http://127.0.0.1:8000");
+const API_BASE = window.FOREST_API_BASE ||
+    (window.location.protocol === "http:" || window.location.protocol === "https:"
+        ? window.location.origin
+        : "http://127.0.0.1:8002");
 const DEFAULT_CENTER = [10.7, 78.4];
 const DEFAULT_ZOOM = 7;
 
@@ -39,9 +37,9 @@ function initMap() {
 
     L.control.zoom({ position: "bottomleft" }).addTo(state.map);
 
-    state.basemaps.light = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+    state.basemaps.light = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
-        attribution: "&copy; OpenStreetMap & CartoDB"
+        attribution: "&copy; OpenStreetMap contributors"
     }).addTo(state.map);
 
     state.basemaps.forest = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
@@ -49,10 +47,10 @@ function initMap() {
         attribution: "Tiles &copy; Esri"
     });
 
-    state.basemaps.forestLabels = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png", {
+    state.basemaps.forestLabels = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
         maxZoom: 19,
         pane: "overlayPane",
-        attribution: "&copy; OpenStreetMap & CartoDB"
+        attribution: "Labels &copy; Esri"
     });
 
     state.layers.heat = null;
@@ -147,29 +145,33 @@ function renderDistrictBorders() {
     districtLayer.bringToFront();
 }
 
+function heatColor(intensity) {
+    if (intensity >= 0.75) return "#71150f";
+    if (intensity >= 0.5) return "#cf3f22";
+    if (intensity >= 0.25) return "#e88f24";
+    return "#f7c948";
+}
+
 function renderHeatmap() {
     if (state.layers.heat && state.map.hasLayer(state.layers.heat)) {
         state.map.removeLayer(state.layers.heat);
     }
 
-    const points = (state.recent.features || []).map((feature) => {
+    const group = L.layerGroup();
+
+    (state.recent.features || []).forEach((feature) => {
         const [lon, lat] = feature.geometry.coordinates;
-        const intensity = Math.min(Number(feature.properties.risk || 0), 1);
-        return [lat, lon, Math.max(0.2, intensity)];
+        const intensity = Math.max(0.2, Math.min(Number(feature.properties.risk || 0), 1));
+
+        L.circleMarker([lat, lon], {
+            radius: 5 + intensity * 4,
+            stroke: false,
+            fillColor: heatColor(intensity),
+            fillOpacity: 0.12 + intensity * 0.1
+        }).addTo(group);
     });
 
-    state.layers.heat = L.heatLayer(points, {
-        radius: 24,
-        blur: 20,
-        maxZoom: 11,
-        gradient: {
-            0.2: "#f7c948",
-            0.5: "#e88f24",
-            0.75: "#cf3f22",
-            1: "#71150f"
-        }
-    });
-
+    state.layers.heat = group;
     syncLayerVisibility("heat");
 }
 
@@ -220,6 +222,7 @@ function renderPredictionMarkers() {
                 .addTo(state.layers.prediction);
         });
     syncLayerVisibility("prediction");
+    state.layers.prediction.eachLayer((layer) => layer.bringToFront());
 }
 
 function renderMetrics() {
@@ -241,7 +244,93 @@ function renderMetrics() {
     setText("metricLatest", latestDate);
 }
 
-function renderRiskList() {
+const locationCache = {};
+
+// async function getLocationName(lat, lon) {
+//     try {
+//         const res = await fetch(
+//             `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`
+//         );
+//         const data = await res.json();
+
+//         return (
+//             data.address?.city ||
+//             data.address?.town ||
+//             data.address?.village ||
+//             data.address?.county ||
+//             data.address?.state ||
+//             "Unknown location"
+//         );
+//     } catch (err) {
+//         console.warn("Location fetch failed", err);
+//         return "Unknown location";
+//     }
+// }
+async function getLocationName(lat, lon) {
+    const key = `${lat},${lon}`;
+    if (locationCache[key]) return locationCache[key];
+
+    try {
+        const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`,
+            {
+                headers: {
+                    "Accept": "application/json"
+                }
+            }
+        );
+
+        const data = await res.json();
+
+        console.log("Location API response:", data); // 🔍 DEBUG
+
+        const location =
+            data.address?.city ||
+            data.address?.town ||
+            data.address?.village ||
+            data.address?.county ||
+            data.address?.state ||
+            "Unknown location";
+
+        locationCache[key] = location;
+
+        return location;
+    } catch (err) {
+        console.error("Location fetch failed", err);
+        return "Unknown location";
+    }
+}
+// function renderRiskList() {
+//     const list = $("riskList");
+//     if (!list) return;
+
+//     const topZones = state.predictions
+//         .slice()
+//         .sort((a, b) => Number(b.predicted_risk || 0) - Number(a.predicted_risk || 0))
+//         .slice(0, 5);
+
+//     if (!topZones.length) {
+//         list.innerHTML = `<div class="empty-state">No prediction data available.</div>`;
+//         return;
+//     }
+
+//     list.innerHTML = topZones.map((row, index) => {
+//         const risk = Number(row.predicted_risk || 0);
+//         const band = riskBand(risk);
+//         return `
+//             <article class="risk-row ${band}">
+//                 <div class="row-head">
+//                     <span>Area ${index + 1}</span>
+//                     <span>${formatPercent(risk)}</span>
+//                 </div>
+//                 <div class="progress"><span class="${band}" style="width:${risk * 100}%"></span></div>
+//                 <p class="metric-note">${Number(row.lat).toFixed(2)}, ${Number(row.lon).toFixed(2)},${Number(row.recent_fire_score || 0).toFixed(2)} for ${String(row.forecast_date).slice(0, 10)}. This area may need closer watch.</p>
+//             </article>
+//         `;
+//     }).join("");
+// }
+
+async function renderRiskList() {
     const list = $("riskList");
     if (!list) return;
 
@@ -255,22 +344,45 @@ function renderRiskList() {
         return;
     }
 
+    // 🔹 Step 1: Render immediately (without location)
     list.innerHTML = topZones.map((row, index) => {
         const risk = Number(row.predicted_risk || 0);
         const band = riskBand(risk);
+
         return `
-            <article class="risk-row ${band}">
+            <article class="risk-row ${band}" id="risk-${index}">
                 <div class="row-head">
                     <span>Area ${index + 1}</span>
                     <span>${formatPercent(risk)}</span>
                 </div>
-                <div class="progress"><span class="${band}" style="width:${risk * 100}%"></span></div>
-                <p class="metric-note">${Number(row.lat).toFixed(2)}, ${Number(row.lon).toFixed(2)} for ${String(row.forecast_date).slice(0, 10)}. This area may need closer watch.</p>
+
+                <div class="progress">
+                    <span class="${band}" style="width:${risk * 100}%"></span>
+                </div>
+
+                <p class="metric-note" id="loc-${index}">
+                    📍 Loading location...
+                    (${Number(row.lat).toFixed(2)}, ${Number(row.lon).toFixed(2)})
+                </p>
             </article>
         `;
     }).join("");
-}
 
+    // 🔹 Step 2: Update location async
+    topZones.forEach(async (row, index) => {
+        const location = await getLocationName(row.lat, row.lon);
+
+        const el = document.getElementById(`loc-${index}`);
+        if (el) {
+            el.innerHTML = `
+                📍 ${location} 
+                (${Number(row.lat).toFixed(2)}, ${Number(row.lon).toFixed(2)}) <br>
+                🔥 Risk Score: ${Number(row.recent_fire_score || 0).toFixed(2)} <br>
+                📅 ${String(row.forecast_date).slice(0, 10)}
+            `;
+        }
+    });
+}
 function renderRecentList() {
     const list = $("recentList");
     if (!list) return;
@@ -370,12 +482,33 @@ async function loadAll() {
 
     setApiStatus(Boolean(health));
     state.recent = recent || { type: "FeatureCollection", features: [] };
-    await loadDistrictBorders();
 
-    renderDistrictBorders();
-    renderHeatmap();
-    renderRecentList();
-    await loadPredictions(day);
+    try {
+        await loadDistrictBorders();
+        renderDistrictBorders();
+    } catch (err) {
+        console.error("Failed to render district borders", err);
+    }
+
+    try {
+        renderHeatmap();
+    } catch (err) {
+        console.error("Failed to render heatmap", err);
+    }
+
+    try {
+        renderRecentList();
+    } catch (err) {
+        console.error("Failed to render recent list", err);
+    }
+
+    try {
+        await loadPredictions(day);
+    } catch (err) {
+        console.error("Failed to load predictions", err);
+        renderMetrics();
+    }
+
     fitToData();
 }
 
